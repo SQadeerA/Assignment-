@@ -1,0 +1,189 @@
+# **1. Count missing values for all attributes & discuss which can be imputed vs dropped**
+
+### **Typical approach (Titanic dataset):**
+
+```python
+df.isna().sum()
+```
+
+You will usually see something like:
+
+| Column   | Missing |
+| -------- | ------- |
+| Age      | ~177    |
+| Cabin    | ~687    |
+| Embarked | 2       |
+| Fare     | 0–1     |
+| Survived | 0       |
+| Pclass   | 0       |
+| Sex      | 0       |
+| SibSp    | 0       |
+| Parch    | 0       |
+| Ticket   | 0       |
+| Name     | 0       |
+
+### **Which can be safely imputed?**
+
+#### ✅ **Age**
+
+* Missing ~20%
+* Strong predictor of survival
+* Can be imputed (group-based median is common)
+* Should not be dropped.
+
+#### ⚠️ **Cabin**
+
+* Missing ~77%
+* Very sparse → imputation not reliable
+* Best to **drop** or convert to a feature like *CabinKnown = 0/1*.
+
+#### ✅ **Embarked**
+
+* Only 2 missing
+* Safe to impute (most common value “S”). No impact on model.
+
+#### ❌ **Ticket**
+
+* No missing but messy, often dropped or used after feature engineering (prefix).
+
+#### ❌ **Name**
+
+* No missing but mainly used for extracting **Title** → keep temporarily then drop.
+
+#### Other fields
+
+* Survived, Pclass, Sex, SibSp, Parch, Fare → no missing → keep.
+
+### **Summary of recommended actions**
+
+| Feature  | Action                             | Reason                                       |
+| -------- | ---------------------------------- | -------------------------------------------- |
+| Age      | **Impute**                         | Important predictor; missing but recoverable |
+| Cabin    | **Drop or convert to binary**      | Too many missing                             |
+| Embarked | **Impute**                         | Very few missing                             |
+| Name     | **Use to create Title, then drop** | Not directly usable                          |
+| Ticket   | **Optional drop**                  | Low predictive value unless engineered       |
+
+---
+
+# **2. Try imputation by 'Sex' groups instead of 'Pclass'. Compare results.**
+
+### **Imputation by Pclass (common approach)**
+
+Example:
+
+```python
+df['Age'] = df.groupby('Pclass')['Age'].transform(lambda x: x.fillna(x.median()))
+```
+
+**Pros:**
+
+* Age correlates strongly with class (3rd class is younger on average).
+* Removes bias from mixing classes.
+
+**Cons:**
+
+* Doesn't account for gender differences (women often older/younger in certain classes).
+
+---
+
+### **Imputation by Sex (what you're asked to try)**
+
+```python
+df['Age'] = df.groupby('Sex')['Age'].transform(lambda x: x.fillna(x.median()))
+```
+
+**Expected differences:**
+
+| Method        | Behavior                                     | Pros                                       | Cons                              |
+| ------------- | -------------------------------------------- | ------------------------------------------ | --------------------------------- |
+| **By Pclass** | Higher classes → older passengers            | Reflects socioeconomic differences         | Ignores gender-based age patterns |
+| **By Sex**    | Women tend to be slightly younger; men older | Captures biological & cultural differences | Ignores class differences         |
+
+1. Distribution of imputed ages
+2. Model performance differences (e.g., accuracy, AUC)
+3. How many values changed if switching method
+4. Whether survival predictions shift (they often do)
+
+---
+
+# **3. Extract and engineer a new feature: TITLE**
+
+### **How to extract**
+
+```python
+df['Title'] = df['Name'].str.extract(r',\s*([^\.]+)\.')
+df['Title'] = df['Title'].str.strip()
+```
+
+Common titles:
+
+* **Mr**
+* **Mrs**
+* **Miss**
+* **Master**
+* **Dr, Rev, Col, Major**
+* **Lady, Countess**
+* **etc.**
+
+### **Why Title is extremely useful**
+
+---
+
+## **A. Social Status & Class**
+
+Titles reflect class and socioeconomic status:
+
+* *Sir, Lady, Countess* → wealthy → higher survival rates
+* *Master* → boys
+* *Mr* → most adult men (low survival)
+
+This captures information that Pclass alone cannot.
+
+---
+
+## **B. Enhanced Gender Information**
+
+While the dataset has **Sex**, Title adds marital status:
+
+| Title  | Implied Info     |
+| ------ | ---------------- |
+| Miss   | Unmarried female |
+| Mrs    | Married female   |
+| Master | Young boy        |
+| Mr     | Adult male       |
+
+This helps because married women and children were evacuated earlier.
+
+---
+
+## **C. Age Proxy for Missing Values**
+
+Titles give **qualitative age clues**:
+
+* **Master → almost always < 14**
+* **Miss → adult or teen female**
+* **Dr, Rev → middle-aged male**
+
+This makes Title one of the best helpers for imputing Age.
+
+You can even **impute more accurately**:
+
+```python
+df['Age'] = df.groupby('Title')['Age'].transform(lambda x: x.fillna(x.median()))
+```
+
+This often outperforms Pclass or Sex imputation.
+
+---
+
+## **D. Survival Patterns**
+
+Historical behavior on Titanic:
+
+* **Women and children first** → Miss, Mrs, Master had higher survival
+* **Men (Mr)** → lowest survival
+* **Aristocrats** → sometimes prioritized
+* **Rare titles** → can show unique survival patterns
+
+Thus *Title is strongly predictive*
